@@ -5,7 +5,8 @@ const {
 const fs = require('fs');
 const path = require('path');
 
-const WIN_H = 620;
+const WIN_W = 460;
+const WIN_H = 760;
 const HISTORY_KEEP = 60; // messaggi conservati su disco
 const HISTORY_SEND = 30; // messaggi inviati al modello
 
@@ -56,12 +57,12 @@ const saveHistory = (h) => writeJson('history.json', h.slice(-HISTORY_KEEP));
 function placeWindow() {
   if (!win) return;
   const wa = screen.getPrimaryDisplay().workArea;
-  win.setBounds({ x: wa.x, y: wa.y + wa.height - WIN_H, width: wa.width, height: WIN_H });
+  win.setBounds({ x: wa.x + wa.width - WIN_W, y: wa.y + wa.height - WIN_H, width: WIN_W, height: WIN_H });
 }
 
 function createWindow() {
   win = new BrowserWindow({
-    width: 800, height: WIN_H,
+    width: WIN_W, height: WIN_H,
     transparent: true, frame: false, hasShadow: false, resizable: false,
     skipTaskbar: true, alwaysOnTop: true, backgroundColor: '#00000000',
     webPreferences: {

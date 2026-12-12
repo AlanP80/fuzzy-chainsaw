@@ -7,12 +7,10 @@ const keyForm = $('#keyform'), keyInput = $('#keyinput');
 const voiceBtn = $('#voice');
 
 const ART = { sit: '../assets/zinny-sit.png', rest: '../assets/zinny-rest.png' };
-const SPEED = 70;          // px/s mentre cammina
+const MARGIN = 12;         // distanza dal bordo destro dello schermo
 const REST_AFTER = 45000;  // ms di inattività prima del pisolino
-const rand = (a, b) => a + Math.random() * (b - a);
 
-let x = 160, dir = 1, state = 'idle', target = 0, idleUntil = 2500, lastActive = 0;
-let phase = 0, last = 0;
+let x = 0, state = 'idle', lastActive = 0, last = 0;
 let chatOpen = false, busy = false, speaking = false, voiceOn = true, hasKey = false;
 let bubble = null;
 
@@ -24,48 +22,31 @@ function setPose(p) {
   sprite.src = rest ? ART.rest : ART.sit;
 }
 const width = () => zEl.getBoundingClientRect().width || 150;
-const maxX = () => Math.max(0, innerWidth - width() - 10);
 
 // ---------- ciclo di animazione ----------
 function frame(t) {
-  const dt = Math.min(0.05, (t - last) / 1000); last = t;
-  let hop = 0, sx = 1, sy = 1;
+  last = t;
+  // ancorata all'angolo in basso a destra (anche quando cambia posa)
+  x = Math.max(0, innerWidth - width() - MARGIN);
 
-  if (state === 'walk') {
-    const d = target - x;
-    dir = Math.sign(d) || dir;
-    x += dir * SPEED * dt;
-    phase += dt * 7.5;
-    const s = Math.abs(Math.sin(phase));
-    hop = s * 16;
-    const land = 1 - s;                       // 1 = a terra
-    sy = 1 - 0.05 * land ** 3 + 0.03 * s;     // schiaccia all'atterraggio, si allunga in volo
-    sx = 1 + 0.04 * land ** 3 - 0.02 * s;
-    if (Math.abs(d) < SPEED * dt + 1) { state = 'idle'; idleUntil = t + rand(2500, 6500); }
-  } else {
-    const slow = state === 'rest' ? 1100 : 520;
-    const b = Math.sin(t / slow);
-    sy = 1 + 0.012 * b; sx = 1 - 0.006 * b;   // respiro
-    if (state === 'idle') {
-      if (!chatOpen && t - lastActive > REST_AFTER) { state = 'rest'; setPose('rest'); }
-      else if (t > idleUntil) {
-        if (Math.random() < 0.7) { target = rand(0, maxX()); state = 'walk'; }
-        else idleUntil = t + rand(2000, 5000);
-      }
-    }
-  }
+  // respiro: più lento nel pisolino, un filo più vivace quando parla
+  const talk = speaking || busy;
+  const slow = state === 'rest' ? 1100 : talk ? 380 : 520;
+  const b = Math.sin(t / slow);
+  const amp = talk ? 1.6 : 1;
+  const sy = 1 + 0.012 * amp * b, sx = 1 - 0.006 * amp * b;
 
-  if (speaking || busy) hop += Math.abs(Math.sin(t / 130)) * 3;   // "parla" saltellando piano
-  x = Math.min(Math.max(x, 0), maxX());
-  zEl.style.transform = `translate(${x}px, ${-hop}px)`;
-  sprite.style.transform = `scale(${(dir > 0 ? -1 : 1) * sx}, ${sy})`;
+  if (state === 'idle' && !chatOpen && t - lastActive > REST_AFTER) { state = 'rest'; setPose('rest'); }
+
+  zEl.style.transform = `translate(${x}px, 0)`;
+  sprite.style.transform = `scale(${sx}, ${sy})`;
   if (chatOpen) placeChat();
   requestAnimationFrame(frame);
 }
 
 function wake() {
   lastActive = performance.now();
-  if (state === 'rest') { state = 'idle'; idleUntil = lastActive + 3000; setPose('sit'); }
+  if (state === 'rest') { state = 'idle'; setPose('sit'); }
 }
 
 // ---------- hit-test: il resto dello schermo resta cliccabile ----------
@@ -97,7 +78,7 @@ function showKeyForm(show) {
 async function openChat() {
   wake();
   if (chatOpen) { window.zinny.focus(); (keyForm.hidden ? input : keyInput).focus(); return; }
-  chatOpen = true; state = 'idle'; idleUntil = Infinity;
+  chatOpen = true; state = 'idle';
   chat.hidden = false; placeChat();
   if (!log.children.length) {
     addMsg('z', hasKey
@@ -111,7 +92,7 @@ async function openChat() {
 function closeChat() {
   chatOpen = false; chat.hidden = true;
   speechSynthesis.cancel(); speaking = false;
-  state = 'idle'; idleUntil = performance.now() + 1500; lastActive = performance.now();
+  state = 'idle'; lastActive = performance.now();
 }
 
 zEl.addEventListener('click', openChat);
@@ -190,8 +171,6 @@ window.zinny.onHistoryCleared(() => { log.textContent = ''; });
   hasKey = s.hasKey; voiceOn = s.voice; voiceBtn.textContent = voiceOn ? '🔊' : '🔇';
   s.history.forEach((m) => addMsg(m.role === 'user' ? 'u' : 'z', m.content));
   setPose('sit');
-  sprite.addEventListener('load', () => { x = Math.min(x, maxX()); });
   lastActive = performance.now();
-  x = rand(0, maxX());
   requestAnimationFrame((t) => { last = t; frame(t); });
 })();
