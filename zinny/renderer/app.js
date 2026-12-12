@@ -1,53 +1,61 @@
 'use strict';
 const $ = (s) => document.querySelector(s);
-const zEl = $('#zinny'), sprite = $('#sprite'), zzz = $('#zzz');
+const zEl = $('#zinny'), sprite = $('#sprite');
 const chat = $('#chat'), log = $('#log'), status = $('#status');
 const form = $('#form'), input = $('#input'), sendBtn = $('#sendbtn');
 const keyForm = $('#keyform'), keyInput = $('#keyinput');
 const voiceBtn = $('#voice');
 
-const ART = { sit: '../assets/zinny-sit.png', rest: '../assets/zinny-rest.png' };
-const MARGIN = 12;         // distanza dal bordo destro dello schermo
-const REST_AFTER = 45000;  // ms di inattività prima del pisolino
+const SCALE = 0.43;          // pixel CSS per pixel del video (≈ retina)
+const REST_AFTER = 45000;    // ms di inattività prima di sdraiarsi
 
-let x = 0, state = 'idle', lastActive = 0, last = 0;
 let chatOpen = false, busy = false, speaking = false, voiceOn = true, hasKey = false;
-let bubble = null;
+let bubble = null, lastActive = performance.now();
+let restPhase = null;        // null | 'lie' (sdraiata sveglia) | 'nap' (pisolino)
+let happy = false, replied = false;
 
-// ---------- pose ----------
-function setPose(p) {
-  const rest = p === 'rest';
-  zEl.classList.toggle('rest', rest);
-  zzz.hidden = !rest;
-  sprite.src = rest ? ART.rest : ART.sit;
+// ---------- clip video con dissolvenza incrociata ----------
+const vids = [$('#vA'), $('#vB')];
+let cur = 0, curName = null, token = 0;
+
+function show(name, { loop = true, then = null } = {}) {
+  if (name === curName) return;
+  const my = ++token;
+  const inc = vids[1 - cur], out = vids[cur];
+  inc.onended = null;
+  inc.src = `../assets/video/${name}.webm`;
+  inc.loop = loop;
+  inc.onerror = () => { sprite.hidden = false; };
+  inc.play().then(() => {
+    if (my !== token) return;                       // nel frattempo è stata scelta un'altra clip
+    const w = Math.round(inc.videoWidth * SCALE), h = Math.round(inc.videoHeight * SCALE);
+    inc.style.width = w + 'px'; inc.style.height = h + 'px';
+    zEl.style.width = w + 'px'; zEl.style.height = h + 'px';
+    inc.classList.add('on'); out.classList.remove('on');
+    setTimeout(() => { if (my === token) out.pause(); }, 520);
+    cur = 1 - cur; curName = name;
+    if (!loop && then) inc.onended = () => { if (my === token) then(); };
+    if (chatOpen) placeChat();
+  }).catch(() => { sprite.hidden = false; });
 }
-const width = () => zEl.getBoundingClientRect().width || 150;
 
-// ---------- ciclo di animazione ----------
-function frame(t) {
-  last = t;
-  // ancorata all'angolo in basso a destra (anche quando cambia posa)
-  x = Math.max(0, innerWidth - width() - MARGIN);
-
-  // respiro: più lento nel pisolino, un filo più vivace quando parla
-  const talk = speaking || busy;
-  const slow = state === 'rest' ? 1100 : talk ? 380 : 520;
-  const b = Math.sin(t / slow);
-  const amp = talk ? 1.6 : 1;
-  const sy = 1 + 0.012 * amp * b, sx = 1 - 0.006 * amp * b;
-
-  if (state === 'idle' && !chatOpen && t - lastActive > REST_AFTER) { state = 'rest'; setPose('rest'); }
-
-  zEl.style.transform = `translate(${x}px, 0)`;
-  sprite.style.transform = `scale(${sx}, ${sy})`;
-  if (chatOpen) placeChat();
-  requestAnimationFrame(frame);
+// sceglie la clip giusta in base allo stato
+function refresh() {
+  if (restPhase === 'nap') return show('pisolino');
+  if (restPhase === 'lie') return show('birichina', { loop: false, then: () => { restPhase = 'nap'; refresh(); } });
+  if (busy || speaking) return show('parla');
+  if (happy) return show('felice', { loop: false, then: () => { happy = false; refresh(); } });
+  show('riposo');
 }
+function celebrate() { happy = true; refresh(); }
 
 function wake() {
   lastActive = performance.now();
-  if (state === 'rest') { state = 'idle'; setPose('sit'); }
+  if (restPhase) { restPhase = null; refresh(); }
 }
+setInterval(() => {
+  if (!chatOpen && !restPhase && performance.now() - lastActive > REST_AFTER) { restPhase = 'lie'; refresh(); }
+}, 1000);
 
 // ---------- hit-test: il resto dello schermo resta cliccabile ----------
 let ignoring = true;
@@ -56,10 +64,7 @@ document.addEventListener('mousemove', (e) => ignore(!e.target.closest('[data-hi
 document.addEventListener('mouseleave', () => ignore(true));
 
 // ---------- chat ----------
-function placeChat() {
-  const cx = x + width() / 2 - chat.offsetWidth / 2;
-  chat.style.left = Math.min(Math.max(8, cx), innerWidth - chat.offsetWidth - 8) + 'px';
-}
+function placeChat() { chat.style.bottom = (zEl.offsetHeight + 14) + 'px'; }
 
 function addMsg(who, text, cls = '') {
   const m = document.createElement('div');
@@ -78,7 +83,7 @@ function showKeyForm(show) {
 async function openChat() {
   wake();
   if (chatOpen) { window.zinny.focus(); (keyForm.hidden ? input : keyInput).focus(); return; }
-  chatOpen = true; state = 'idle';
+  chatOpen = true;
   chat.hidden = false; placeChat();
   if (!log.children.length) {
     addMsg('z', hasKey
@@ -91,8 +96,8 @@ async function openChat() {
 
 function closeChat() {
   chatOpen = false; chat.hidden = true;
-  speechSynthesis.cancel(); speaking = false;
-  state = 'idle'; lastActive = performance.now();
+  speechSynthesis.cancel(); setSpeaking(false);
+  lastActive = performance.now();
 }
 
 zEl.addEventListener('click', openChat);
@@ -102,7 +107,7 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && chatOpen
 voiceBtn.addEventListener('click', () => setVoice(!voiceOn));
 function setVoice(on) {
   voiceOn = on; voiceBtn.textContent = on ? '🔊' : '🔇';
-  if (!on) { speechSynthesis.cancel(); speaking = false; }
+  if (!on) { speechSynthesis.cancel(); setSpeaking(false); }
   window.zinny.setVoice(on);
 }
 
@@ -125,24 +130,35 @@ form.addEventListener('submit', async (e) => {
   e.preventDefault();
   const text = input.value.trim();
   if (!text || busy) return;
-  wake(); speechSynthesis.cancel();
+  wake(); speechSynthesis.cancel(); happy = false; replied = false;
   input.value = '';
   addMsg('u', text);
   bubble = addMsg('z', '', 'typing');
   busy = true; sendBtn.disabled = true; status.textContent = 'sta scrivendo…';
+  refresh();
 
   const r = await window.zinny.send(text);
 
   busy = false; sendBtn.disabled = false; status.textContent = 'online';
-  if (r.ok) { bubble.classList.remove('typing'); bubble.textContent = r.text; speak(r.text); }
-  else {
-    bubble.classList.remove('typing'); bubble.classList.add('err'); bubble.textContent = r.text;
+  bubble.classList.remove('typing');
+  if (r.ok) {
+    bubble.textContent = r.text;
+    replied = true;
+    speak(r.text);
+    if (!voiceOn) { replied = false; celebrate(); } else refresh();
+  } else {
+    bubble.classList.add('err'); bubble.textContent = r.text;
     if (r.code === 'key') { hasKey = false; showKeyForm(true); }
+    refresh();
   }
   bubble = null; log.scrollTop = log.scrollHeight; input.focus();
 });
 
 // ---------- voce ----------
+function setSpeaking(v) {
+  speaking = v;
+  if (!v && replied && !busy) { replied = false; celebrate(); } else refresh();
+}
 function pickVoice() {
   const it = speechSynthesis.getVoices().filter((v) => v.lang.toLowerCase().startsWith('it'));
   const pref = ['Alice', 'Federica', 'Paola', 'Elsa', 'Carla'];
@@ -153,16 +169,15 @@ function speak(text) {
   const u = new SpeechSynthesisUtterance(text.replace(/[\u{1F300}-\u{1FAFF}☀-➿]/gu, ''));
   u.lang = 'it-IT'; u.rate = 1.03; u.pitch = 1.1;
   const v = pickVoice(); if (v) u.voice = v;
-  u.onstart = () => { speaking = true; };
-  u.onend = u.onerror = () => { speaking = false; };
+  u.onstart = () => setSpeaking(true);
+  u.onend = u.onerror = () => setSpeaking(false);
   speechSynthesis.speak(u);
 }
-speechSynthesis.onvoiceschanged = () => {};
 
 // ---------- eventi dal menu / scorciatoia ----------
 window.zinny.onOpenChat(openChat);
 window.zinny.onNeedKey(() => { hasKey = false; chatOpen ? showKeyForm(true) : openChat(); });
-window.zinny.onVoice((on) => { voiceOn = on; voiceBtn.textContent = on ? '🔊' : '🔇'; if (!on) speechSynthesis.cancel(); });
+window.zinny.onVoice((on) => { voiceOn = on; voiceBtn.textContent = on ? '🔊' : '🔇'; if (!on) { speechSynthesis.cancel(); setSpeaking(false); } });
 window.zinny.onHistoryCleared(() => { log.textContent = ''; });
 
 // ---------- avvio ----------
@@ -170,7 +185,5 @@ window.zinny.onHistoryCleared(() => { log.textContent = ''; });
   const s = await window.zinny.state();
   hasKey = s.hasKey; voiceOn = s.voice; voiceBtn.textContent = voiceOn ? '🔊' : '🔇';
   s.history.forEach((m) => addMsg(m.role === 'user' ? 'u' : 'z', m.content));
-  setPose('sit');
-  lastActive = performance.now();
-  requestAnimationFrame((t) => { last = t; frame(t); });
+  refresh();
 })();

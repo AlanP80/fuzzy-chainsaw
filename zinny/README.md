@@ -1,6 +1,6 @@
 # Zinny 🌿
 
-Assistente animata che vive sul desktop del Mac: passeggia sul bordo basso dello schermo, al clic si apre una chat e risponde tramite l'API di Claude.
+Assistente animata che vive nell'angolo in basso a destra del desktop del Mac: al clic si apre una chat e risponde tramite l'API di Claude, con animazioni video vere.
 
 ## Avvio
 
@@ -22,7 +22,22 @@ La prima volta clicca su Zinny e incolla la tua chiave API Anthropic (`sk-ant-�
 | `Esc` | chiude la chat |
 | Icona nella barra dei menu | voce on/off, personalità, cambio chiave, cancella memoria, esci |
 
-Dopo 45 secondi di inattività Zinny si sdraia a fare un pisolino 😴
+## Animazioni
+
+| Situazione | Clip (`assets/video/`) |
+|---|---|
+| Ferma | `riposo` |
+| Pensa e parla | `parla` |
+| Ha finito di rispondere | `felice` (una volta) |
+| 45 s senza interazioni | si sdraia (`birichina`) e poi dorme (`pisolino`) |
+| Clic su di lei | si risveglia e torna a `riposo` |
+
+Le clip sono WebM VP9 con trasparenza, ottenute da video IA su fondo verde con `tools/make-video-assets.py` (chroma key + loop senza stacco). Per sostituirle o aggiungerne:
+
+```bash
+pip install numpy   # serve anche ffmpeg
+python tools/make-video-assets.py riposo=riposo.mp4 parla=parla.mp4 felice=felice.mp4 birichina=birichina.mp4 pisolino=pisolino.mp4
+```
 
 ## Personalizzare
 
@@ -35,9 +50,11 @@ I file si trovano in `~/Library/Application Support/zinny/`:
 ## Struttura
 
 - `main.js` – finestra trasparente, chiave API, memoria, chiamata a Claude in streaming
-- `renderer/` – animazioni (camminata a saltelli, respiro, pisolino) e chat
-- `assets/` – sprite ritagliati dalle illustrazioni
-- `tools/make-assets.py` – rigenera gli sprite da nuove immagini
+- `renderer/` – riproduzione delle clip con dissolvenze e chat
+- `assets/` – clip video trasparenti, volto per la chat e sprite di riserva
+- `video-sources/` – immagini di partenza su fondo verde per generare i video
+- `tools/make-assets.py` – rigenera gli sprite statici
+- `tools/make-video-assets.py` – trasforma i video in clip trasparenti
 
 ## Costi
 
