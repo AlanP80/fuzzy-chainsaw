@@ -9,6 +9,7 @@ body.dragging, body.dragging #zinny { cursor: grabbing; }
 .clip { position: absolute; right: 0; bottom: 0; opacity: 0; pointer-events: none;
   transition: opacity .45s ease; filter: drop-shadow(0 4px 6px rgba(0,0,0,.28)); }
 .clip.on { opacity: 1; }
+#sprite[hidden] { display: none; }
 #sprite { position: absolute; right: 0; bottom: 0; height: 285px; pointer-events: none; }
 
 /* ---- chat ---- */

@@ -18,27 +18,39 @@ let drag = null;
 
 // ---------- clip video con dissolvenza incrociata ----------
 const vids = [$('#vA'), $('#vB')];
-let cur = 0, curName = null, token = 0;
+let cur = 0, curName = null, want = null, token = 0;
 
+// Mostra una clip con dissolvenza. `want` è l'ultima clip richiesta (in onda o in arrivo):
+// richieste ravvicinate e interrotte non lasciano mai una clip sbagliata o l'immagine di riserva.
 function show(name, { loop = true, then = null } = {}) {
-  if (name === curName) return;
+  if (name === want) return;
+  want = name;
   const my = ++token;
-  const inc = vids[1 - cur], out = vids[cur];
-  inc.onended = null;
+  const out = vids[cur], inc = vids[1 - cur];
+  inc.onended = null; inc.onerror = null;
+
+  if (name === curName) {            // si torna alla clip già visibile: basta annullare quella in arrivo
+    inc.pause();
+    return;
+  }
+
+  // solo un vero errore di caricamento della clip attuale accende l'immagine di riserva
+  const fail = () => { if (my === token) { want = curName; sprite.hidden = false; } };
+  inc.onerror = fail;
   inc.src = `../assets/video/${name}.webm`;
   inc.loop = loop;
-  inc.onerror = () => { sprite.hidden = false; };
   inc.play().then(() => {
-    if (my !== token) return;                       // nel frattempo è stata scelta un'altra clip
+    if (my !== token) return;        // nel frattempo è stata scelta un'altra clip
     const w = Math.round(inc.videoWidth * SCALE), h = Math.round(inc.videoHeight * SCALE);
     inc.style.width = w + 'px'; inc.style.height = h + 'px';
     zEl.style.width = w + 'px'; zEl.style.height = h + 'px';
+    sprite.hidden = true;
     inc.classList.add('on'); out.classList.remove('on');
     setTimeout(() => { if (my === token) out.pause(); }, 520);
     cur = 1 - cur; curName = name;
     if (!loop && then) inc.onended = () => { if (my === token) then(); };
     applyPos();
-  }).catch(() => { sprite.hidden = false; });
+  }).catch((err) => { if (err && err.name !== 'AbortError') fail(); });
 }
 
 // sceglie la clip giusta in base allo stato
