@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'">
+<title>Zinny</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="stage">
+  <div id="zinny" data-hit>
+    <div id="zzz" hidden>z<span>z</span><span>z</span></div>
+    <img id="sprite" src="../assets/zinny-sit.png" alt="Zinny" draggable="false">
+  </div>
+
+  <section id="chat" data-hit hidden>
+    <header>
+      <img src="../assets/zinny-face.png" alt="">
+      <div class="who"><b>Zinny</b><small id="status">online</small></div>
+      <button id="voice" title="Voce" aria-label="Voce">🔊</button>
+      <button id="close" title="Chiudi" aria-label="Chiudi">✕</button>
+    </header>
+    <div id="log"></div>
+    <form id="keyform" hidden>
+      <input id="keyinput" type="password" placeholder="sk-ant-…" autocomplete="off" spellcheck="false">
+      <button type="submit">Salva</button>
+    </form>
+    <form id="form">
+      <input id="input" type="text" placeholder="Scrivi a Zinny…" autocomplete="off">
+      <button type="submit" id="sendbtn" aria-label="Invia">➤</button>
+    </form>
+  </section>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

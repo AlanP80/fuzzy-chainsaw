@@ -1,0 +1,13 @@
+{
+  "name": "zinny",
+  "version": "0.1.0",
+  "description": "Zinny, assistente IA animata che vive sul desktop del Mac",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron ."
+  },
+  "devDependencies": {
+    "electron": "^45.0.0"
+  }
+}
