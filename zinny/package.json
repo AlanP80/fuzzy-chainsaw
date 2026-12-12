@@ -1,13 +1,29 @@
 {
   "name": "zinny",
-  "version": "0.1.0",
+  "productName": "Zinny",
+  "version": "0.2.0",
   "description": "Zinny, assistente IA animata che vive sul desktop del Mac",
-  "main": "main.js",
+  "author": "AlanP80",
   "private": true,
+  "main": "main.js",
   "scripts": {
-    "start": "electron ."
+    "start": "electron .",
+    "dist:mac": "electron-builder --mac dir --arm64 --x64"
   },
   "devDependencies": {
-    "electron": "^45.0.0"
+    "electron": "45.7.0",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "it.alanp80.zinny",
+    "productName": "Zinny",
+    "copyright": "AlanP80",
+    "files": ["main.js", "preload.js", "persona.default.md", "renderer/**", "assets/**"],
+    "directories": { "buildResources": "build", "output": "dist" },
+    "mac": {
+      "category": "public.app-category.lifestyle",
+      "icon": "build/icon.png",
+      "identity": null
+    }
   }
 }

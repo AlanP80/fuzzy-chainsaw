@@ -1,0 +1,98 @@
+name: Zinny per Mac
+
+on:
+  push:
+    branches: ['**']
+    tags: ['zinny-v*']
+    paths:
+      - 'zinny/**'
+      - '.github/workflows/zinny-mac.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Installa le dipendenze
+        working-directory: zinny
+        run: npm ci --no-audit --no-fund
+
+      - name: Costruisci l'app (Apple Silicon e Intel)
+        working-directory: zinny
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: npm run dist:mac
+
+      - name: Firma ad-hoc e crea i file .dmg
+        working-directory: zinny
+        run: |
+          set -euo pipefail
+          make_dmg() {
+            local app="$1" out="$2"
+            codesign --force --deep --sign - "$app"
+            codesign --verify --deep --strict "$app"
+            rm -rf staging && mkdir staging
+            cp -R "$app" staging/
+            ln -s /Applications staging/Applications
+            hdiutil create -volname "Zinny" -srcfolder staging -ov -format UDZO "$out"
+          }
+          shopt -s nullglob
+          found=0
+          for app in dist/mac*/*.app; do
+            case "$(basename "$(dirname "$app")")" in
+              *arm64*) name=AppleSilicon ;;
+              *) name=Intel ;;
+            esac
+            make_dmg "$app" "dist/Zinny-$name.dmg"
+            found=$((found + 1))
+          done
+          [ "$found" -gt 0 ] || { echo "Nessuna app trovata in dist/"; exit 1; }
+          ls -la dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Zinny-mac
+          path: zinny/dist/*.dmg
+          if-no-files-found: error
+
+      # La release si crea da sola con un tag zinny-v* (es. zinny-v0.2.0) o quando le modifiche arrivano su main.
+      - name: Scegli il nome della release
+        id: rel
+        if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/zinny-v')
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            echo "tag=$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=zinny-v$(node -p "require('./zinny/package.json').version")" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Pubblica la release
+        if: steps.rel.outputs.tag != ''
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.rel.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: Zinny ${{ steps.rel.outputs.tag }}
+          files: zinny/dist/*.dmg
+          body: |
+            ## Scarica
+            - **Zinny-AppleSilicon.dmg** → Mac con chip M1, M2, M3, M4…
+            - **Zinny-Intel.dmg** → Mac con processore Intel
+
+            ## Installa
+            1. Apri il `.dmg` e trascina **Zinny** nella cartella **Applicazioni**.
+            2. Al primo avvio macOS blocca l'app (non è firmata con un certificato Apple a pagamento):
+               apri **Impostazioni di Sistema → Privacy e sicurezza** e clicca **Apri comunque**.
+            3. Dalla volta successiva si apre normalmente.
+            4. Alla prima apertura clicca su Zinny e incolla la tua chiave API Anthropic.
+
+            In alternativa, da Terminale: `xattr -dr com.apple.quarantine "/Applications/Zinny.app"`

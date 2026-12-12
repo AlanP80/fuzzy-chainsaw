@@ -4,14 +4,15 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: transparen
 #stage { position: relative; width: 100%; height: 100%; }
 
 /* ---- Zinny ---- */
-#zinny { position: absolute; right: 12px; bottom: 0; cursor: pointer; width: 250px; height: 300px; }
+#zinny { position: absolute; right: 12px; bottom: 0; cursor: grab; width: 250px; height: 300px; touch-action: none; }
+body.dragging, body.dragging #zinny { cursor: grabbing; }
 .clip { position: absolute; right: 0; bottom: 0; opacity: 0; pointer-events: none;
   transition: opacity .45s ease; filter: drop-shadow(0 4px 6px rgba(0,0,0,.28)); }
 .clip.on { opacity: 1; }
 #sprite { position: absolute; right: 0; bottom: 0; height: 285px; pointer-events: none; }
 
 /* ---- chat ---- */
-#chat { position: absolute; right: 12px; bottom: 320px; width: 340px; max-height: 400px; display: flex;
+#chat { position: absolute; left: 0; top: 0; width: 340px; max-height: 400px; display: flex;
   flex-direction: column; background: rgba(255,255,255,.94); backdrop-filter: blur(18px);
   border-radius: 18px; box-shadow: 0 12px 36px rgba(20,20,40,.35), 0 0 0 1px rgba(0,0,0,.06);
   overflow: hidden; color: #222; animation: pop .18s ease-out; }

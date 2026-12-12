@@ -5,8 +5,6 @@ const {
 const fs = require('fs');
 const path = require('path');
 
-const WIN_W = 460;
-const WIN_H = 760;
 const HISTORY_KEEP = 60; // messaggi conservati su disco
 const HISTORY_SEND = 30; // messaggi inviati al modello
 
@@ -57,12 +55,12 @@ const saveHistory = (h) => writeJson('history.json', h.slice(-HISTORY_KEEP));
 function placeWindow() {
   if (!win) return;
   const wa = screen.getPrimaryDisplay().workArea;
-  win.setBounds({ x: wa.x + wa.width - WIN_W, y: wa.y + wa.height - WIN_H, width: WIN_W, height: WIN_H });
+  win.setBounds(wa);
 }
 
 function createWindow() {
   win = new BrowserWindow({
-    width: WIN_W, height: WIN_H,
+    width: 800, height: 600,
     transparent: true, frame: false, hasShadow: false, resizable: false,
     skipTaskbar: true, alwaysOnTop: true, backgroundColor: '#00000000',
     webPreferences: {
@@ -88,6 +86,10 @@ function createTray() {
     { type: 'separator' },
     { label: 'Voce attiva', type: 'checkbox', checked: config().voice,
       click: (m) => { saveConfig({ voice: m.checked }); win.webContents.send('voice', m.checked); } },
+    { label: "Avvia all'accensione del Mac", type: 'checkbox', enabled: app.isPackaged,
+      checked: app.getLoginItemSettings().openAtLogin,
+      click: (i) => app.setLoginItemSettings({ openAtLogin: i.checked }) },
+    { label: "Rimetti Zinny nell'angolo", click: () => { saveConfig({ pos: null }); win.webContents.send('reset-pos'); } },
     { label: 'Modifica la personalità…', click: () => { persona(); shell.openPath(file('persona.md')); } },
     { label: 'Cambia chiave API…', click: () => { deleteKey(); win.webContents.send('need-key'); } },
     { label: 'Cancella la memoria', click: () => { saveHistory([]); win.webContents.send('history-cleared'); } },
@@ -97,6 +99,10 @@ function createTray() {
 }
 
 // ---------- chiamata a Claude (streaming) ----------
+const MOOD_RULE = "Stato d'animo: inizia SEMPRE la risposta con un'etichetta tra parentesi quadre, da sola, scelta tra " +
+  "[felice] (se ridi, sei contenta o scherzi), [birichina] (se fai una battuta ironica o maliziosa, o l'occhiolino), " +
+  "[neutra] (tutto il resto). L'etichetta non fa parte del testo e l'utente non la vede.";
+
 async function askClaude(text) {
   const key = getKey();
   if (!key) throw new Error('NO_KEY');
@@ -119,7 +125,7 @@ async function askClaude(text) {
       model: cfg.model,
       max_tokens: cfg.maxTokens,
       stream: true,
-      system: `${persona()}\n\nAdesso è: ${now}.`,
+      system: `${persona()}\n\n${MOOD_RULE}\n\nAdesso è: ${now}.`,
       messages,
     }),
   });
@@ -132,9 +138,23 @@ async function askClaude(text) {
     throw err;
   }
 
-  let answer = '';
+  let answer = '', mood = 'neutra', moodDone = false, pending = '';
   const decoder = new TextDecoder();
   let buf = '';
+  const emit = (t) => { if (!answer) t = t.trimStart(); if (t) { answer += t; win.webContents.send('chat-delta', t); } };
+  // l'etichetta [umore] iniziale viene tolta dal testo e inviata a parte
+  const feed = (piece) => {
+    if (moodDone) return emit(piece);
+    pending += piece;
+    const found = pending.match(/^\s*\[([^\]\n]{1,20})\]\s*/);
+    if (found) {
+      mood = found[1].trim().toLowerCase(); moodDone = true;
+      win.webContents.send('chat-mood', mood);
+      const rest = pending.slice(found[0].length); pending = ''; return emit(rest);
+    }
+    const t = pending.trimStart();
+    if (t.length && (!t.startsWith('[') || pending.length > 28)) { moodDone = true; const all = pending; pending = ''; emit(all); }
+  };
   for await (const chunk of res.body) {
     buf += decoder.decode(chunk, { stream: true });
     let i;
@@ -144,16 +164,14 @@ async function askClaude(text) {
       if (!line.startsWith('data:')) continue;
       try {
         const ev = JSON.parse(line.slice(5));
-        if (ev.type === 'content_block_delta' && ev.delta?.type === 'text_delta') {
-          answer += ev.delta.text;
-          win.webContents.send('chat-delta', ev.delta.text);
-        }
+        if (ev.type === 'content_block_delta' && ev.delta?.type === 'text_delta') feed(ev.delta.text);
       } catch {}
     }
   }
+  if (!moodDone && pending) emit(pending);
   history.push({ role: 'assistant', content: answer });
   saveHistory(history);
-  return answer;
+  return { text: answer, mood };
 }
 
 function friendlyError(e) {
@@ -166,7 +184,8 @@ function friendlyError(e) {
 // ---------- IPC ----------
 ipcMain.on('ignore-mouse', (_e, ignore) => win?.setIgnoreMouseEvents(ignore, { forward: true }));
 ipcMain.on('focus', () => { app.focus({ steal: true }); win?.focus(); });
-ipcMain.handle('state', () => ({ hasKey: !!getKey(), history: loadHistory().slice(-20), voice: config().voice }));
+ipcMain.handle('state', () => ({ hasKey: !!getKey(), history: loadHistory().slice(-20), voice: config().voice, pos: config().pos || null }));
+ipcMain.handle('set-pos', (_e, pos) => { saveConfig({ pos }); });
 ipcMain.handle('set-key', (_e, k) => {
   k = String(k || '').trim();
   if (!k.startsWith('sk-ant-')) return { ok: false, text: 'Le chiavi Anthropic iniziano con "sk-ant-". Controlla di averla copiata tutta.' };
@@ -178,7 +197,7 @@ ipcMain.handle('clear-history', () => { saveHistory([]); });
 ipcMain.handle('send', async (_e, text) => {
   if (busy) return { ok: false, code: 'busy', text: '' };
   busy = true;
-  try { return { ok: true, text: await askClaude(String(text)) }; }
+  try { return { ok: true, ...(await askClaude(String(text))) }; }
   catch (e) { return { ok: false, ...friendlyError(e) }; }
   finally { busy = false; }
 });
