@@ -51,6 +51,42 @@ function deleteKey() { try { fs.unlinkSync(file('api-key.bin')); } catch {} }
 const loadHistory = () => readJson('history.json', []);
 const saveHistory = (h) => writeJson('history.json', h.slice(-HISTORY_KEEP));
 
+// ---------- personaggi ----------
+// Ogni personaggio è una cartella in assets/characters/<id>/ con character.json ({ "name": ... }),
+// face.png, sprite.png (immagine di riserva) e video/<clip>.webm.
+function listCharacters() {
+  const base = path.join(__dirname, 'assets', 'characters');
+  let dirs = [];
+  try { dirs = fs.readdirSync(base, { withFileTypes: true }).filter((d) => d.isDirectory()); } catch {}
+  return dirs.map((d) => {
+    const dirPath = path.join(base, d.name);
+    let meta = {};
+    try { meta = JSON.parse(fs.readFileSync(path.join(dirPath, 'character.json'), 'utf8')); } catch {}
+    let clips = [];
+    try { clips = fs.readdirSync(path.join(dirPath, 'video')).filter((f) => f.endsWith('.webm')).map((f) => f.slice(0, -5)); } catch {}
+    return { id: d.name, name: meta.name || d.name, clips };
+  }).filter((c) => c.clips.includes('riposo')).sort((a, b) => a.name.localeCompare(b.name, 'it'));
+}
+let characters = [];
+let currentId = null;
+
+// selezione salvata: un id oppure 'random' (uno a caso a ogni avvio)
+function resolveSelection() {
+  const sel = config().character || 'zinny';
+  if (sel !== 'random' && characters.some((c) => c.id === sel)) return sel;
+  return characters[Math.floor(Math.random() * characters.length)]?.id || null;
+}
+function setCharacter(id, selection = id) {
+  currentId = id;
+  saveConfig({ character: selection });
+  win?.webContents.send('character', id);
+  buildTray();
+}
+function randomOther() {
+  const others = characters.filter((c) => c.id !== currentId);
+  return others[Math.floor(Math.random() * others.length)]?.id;
+}
+
 // ---------- finestra ----------
 function placeWindow() {
   if (!win) return;
@@ -76,20 +112,36 @@ function createWindow() {
   win.webContents.setWindowOpenHandler(({ url }) => { shell.openExternal(url); return { action: 'deny' }; });
 }
 
-function createTray() {
-  const icon = nativeImage.createFromPath(path.join(__dirname, 'assets', 'zinny-face.png')).resize({ width: 18, height: 18 });
-  tray = new Tray(icon);
-  tray.setToolTip('Zinny');
+function buildTray() {
+  if (!tray) {
+    const icon = nativeImage.createFromPath(path.join(__dirname, 'assets', 'tray.png')).resize({ width: 18, height: 18 });
+    tray = new Tray(icon);
+    tray.setToolTip('Zinny');
+  }
+  const sel = config().character || 'zinny';
+  const chars = characters.map((c) => ({
+    label: c.name, type: 'radio', checked: sel !== 'random' && c.id === currentId,
+    click: () => setCharacter(c.id),
+  }));
   tray.setContextMenu(Menu.buildFromTemplate([
-    { label: 'Parla con Zinny  (⌥⌘Z)', click: () => win.webContents.send('open-chat') },
+    { label: 'Parla con ' + (characters.find((c) => c.id === currentId)?.name || 'Zinny') + '  (⌥⌘Z)', click: () => win.webContents.send('open-chat') },
     { label: 'Mostra / nascondi', click: () => (win.isVisible() ? win.hide() : win.showInactive()) },
     { type: 'separator' },
+    ...(characters.length > 1 ? [{
+      label: 'Personaggio',
+      submenu: [
+        ...chars,
+        { type: 'separator' },
+        { label: 'Uno a caso a ogni avvio', type: 'radio', checked: sel === 'random', click: () => setCharacter(randomOther() || currentId, 'random') },
+        { label: 'Cambia personaggio ora', click: () => { const id = randomOther(); if (id) setCharacter(id, sel === 'random' ? 'random' : id); } },
+      ],
+    }, { type: 'separator' }] : []),
     { label: 'Voce attiva', type: 'checkbox', checked: config().voice,
-      click: (m) => { saveConfig({ voice: m.checked }); win.webContents.send('voice', m.checked); } },
+      click: (mi) => { saveConfig({ voice: mi.checked }); win.webContents.send('voice', mi.checked); } },
     { label: "Avvia all'accensione del Mac", type: 'checkbox', enabled: app.isPackaged,
       checked: app.getLoginItemSettings().openAtLogin,
-      click: (i) => app.setLoginItemSettings({ openAtLogin: i.checked }) },
-    { label: "Rimetti Zinny nell'angolo", click: () => { saveConfig({ pos: null }); win.webContents.send('reset-pos'); } },
+      click: (mi) => app.setLoginItemSettings({ openAtLogin: mi.checked }) },
+    { label: "Rimetti il personaggio nell'angolo", click: () => { saveConfig({ pos: null }); win.webContents.send('reset-pos'); } },
     { label: 'Modifica la personalità…', click: () => { persona(); shell.openPath(file('persona.md')); } },
     { label: 'Cambia chiave API…', click: () => { deleteKey(); win.webContents.send('need-key'); } },
     { label: 'Cancella la memoria', click: () => { saveHistory([]); win.webContents.send('history-cleared'); } },
@@ -125,7 +177,7 @@ async function askClaude(text) {
       model: cfg.model,
       max_tokens: cfg.maxTokens,
       stream: true,
-      system: `${persona()}\n\n${MOOD_RULE}\n\nAdesso è: ${now}.`,
+      system: `${persona()}\n\n${nameRule()}\n\n${MOOD_RULE}\n\nAdesso è: ${now}.`,
       messages,
     }),
   });
@@ -174,6 +226,11 @@ async function askClaude(text) {
   return { text: answer, mood };
 }
 
+function nameRule() {
+  const n = characters.find((c) => c.id === currentId)?.name;
+  return n ? `Nome: in questo momento l'utente ti vede con l'aspetto e il nome di ${n}. Chiamati ${n}, anche se le istruzioni sopra usano un altro nome.` : '';
+}
+
 function friendlyError(e) {
   if (e.message === 'NO_KEY' || e.status === 401) return { code: 'key', text: 'Mmh, la chiave API non mi funziona. Me ne dai una nuova?' };
   if (e.status === 404) return { code: 'model', text: 'Il modello indicato in config.json non esiste: controlla il nome.' };
@@ -184,7 +241,7 @@ function friendlyError(e) {
 // ---------- IPC ----------
 ipcMain.on('ignore-mouse', (_e, ignore) => win?.setIgnoreMouseEvents(ignore, { forward: true }));
 ipcMain.on('focus', () => { app.focus({ steal: true }); win?.focus(); });
-ipcMain.handle('state', () => ({ hasKey: !!getKey(), history: loadHistory().slice(-20), voice: config().voice, pos: config().pos || null }));
+ipcMain.handle('state', () => ({ hasKey: !!getKey(), history: loadHistory().slice(-20), voice: config().voice, pos: config().pos || null, characters, character: currentId }));
 ipcMain.handle('set-pos', (_e, pos) => { saveConfig({ pos }); });
 ipcMain.handle('set-key', (_e, k) => {
   k = String(k || '').trim();
@@ -206,8 +263,10 @@ ipcMain.on('quit', () => app.quit());
 // ---------- avvio ----------
 app.whenReady().then(() => {
   if (process.platform === 'darwin') app.dock.hide();
+  characters = listCharacters();
+  currentId = resolveSelection();
   createWindow();
-  createTray();
+  buildTray();
   persona();
   globalShortcut.register('Alt+CommandOrControl+Z', () => win.webContents.send('open-chat'));
   screen.on('display-metrics-changed', placeWindow);

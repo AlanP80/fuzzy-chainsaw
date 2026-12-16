@@ -9,15 +9,15 @@
 <body>
 <div id="stage">
   <div id="zinny" data-hit>
-    <img id="sprite" src="../assets/zinny-sit.png" alt="" draggable="false" hidden>
+    <img id="sprite" alt="" draggable="false" hidden>
     <video class="clip" id="vA" muted playsinline preload="auto"></video>
     <video class="clip" id="vB" muted playsinline preload="auto"></video>
   </div>
 
   <section id="chat" data-hit hidden>
     <header>
-      <img src="../assets/zinny-face.png" alt="">
-      <div class="who"><b>Zinny</b><small id="status">online</small></div>
+      <img id="face" alt="">
+      <div class="who"><b id="cname">Zinny</b><small id="status">online</small></div>
       <button id="voice" title="Voce" aria-label="Voce">🔊</button>
       <button id="close" title="Chiudi" aria-label="Chiudi">✕</button>
     </header>
@@ -27,7 +27,7 @@
       <button type="submit">Salva</button>
     </form>
     <form id="form">
-      <input id="input" type="text" placeholder="Scrivi a Zinny…" autocomplete="off">
+      <input id="input" type="text" placeholder="Scrivi…" autocomplete="off">
       <button type="submit" id="sendbtn" aria-label="Invia">➤</button>
     </form>
   </section>

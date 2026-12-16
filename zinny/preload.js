@@ -13,6 +13,7 @@ contextBridge.exposeInMainWorld('zinny', {
   focus: () => ipcRenderer.send('focus'),
   onDelta: (f) => on('chat-delta', f),
   onMood: (f) => on('chat-mood', f),
+  onCharacter: (f) => on('character', f),
   onResetPos: (f) => on('reset-pos', f),
   onOpenChat: (f) => on('open-chat', f),
   onNeedKey: (f) => on('need-key', f),

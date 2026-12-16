@@ -15,6 +15,9 @@ let restPhase = null;        // null | 'lie' (sdraiata sveglia) | 'nap' (pisolin
 let happy = false, winking = false, replied = false, mood = null;
 let pos = { right: 12, bottom: 0 };   // distanza dai bordi dello schermo
 let drag = null;
+let characters = [], character = null;   // personaggi disponibili e quello attivo
+const has = (clip) => !!character && character.clips.includes(clip);
+const base = () => `../assets/characters/${character.id}`;
 
 // ---------- clip video con dissolvenza incrociata ----------
 const vids = [$('#vA'), $('#vB')];
@@ -23,6 +26,8 @@ let cur = 0, curName = null, want = null, token = 0;
 // Mostra una clip con dissolvenza. `want` è l'ultima clip richiesta (in onda o in arrivo):
 // richieste ravvicinate e interrotte non lasciano mai una clip sbagliata o l'immagine di riserva.
 function show(name, { loop = true, then = null } = {}) {
+  if (!character) return;
+  if (!has(name)) { name = 'riposo'; loop = true; then = null; }   // al personaggio manca questa clip
   if (name === want) return;
   want = name;
   const my = ++token;
@@ -37,7 +42,7 @@ function show(name, { loop = true, then = null } = {}) {
   // solo un vero errore di caricamento della clip attuale accende l'immagine di riserva
   const fail = () => { if (my === token) { want = curName; sprite.hidden = false; } };
   inc.onerror = fail;
-  inc.src = `../assets/video/${name}.webm`;
+  inc.src = `${base()}/video/${name}.webm`;
   inc.loop = loop;
   inc.play().then(() => {
     if (my !== token) return;        // nel frattempo è stata scelta un'altra clip
@@ -55,6 +60,7 @@ function show(name, { loop = true, then = null } = {}) {
 
 // sceglie la clip giusta in base allo stato
 function refresh() {
+  if (restPhase === 'lie' && !has('birichina')) restPhase = 'nap';
   if (restPhase === 'nap') return show('pisolino');
   if (restPhase === 'lie') return show('birichina', { loop: false, then: () => { restPhase = 'nap'; refresh(); } });
   if (busy || speaking) return show('parla');
@@ -66,8 +72,8 @@ function celebrate() { happy = true; refresh(); }
 // reazione in base all'umore scelto da Claude per la risposta
 function afterReply() {
   const m = mood; mood = null;
-  if (m === 'felice') celebrate();
-  else if (m === 'birichina') { winking = true; refresh(); }
+  if (m === 'felice' && has('felice')) celebrate();
+  else if (m === 'birichina' && has('birichina')) { winking = true; refresh(); }
   else refresh();
 }
 
@@ -76,7 +82,7 @@ function wake() {
   if (restPhase) { restPhase = null; refresh(); }
 }
 setInterval(() => {
-  if (!chatOpen && !restPhase && performance.now() - lastActive > REST_AFTER) { restPhase = 'lie'; refresh(); }
+  if (!chatOpen && !restPhase && has('pisolino') && performance.now() - lastActive > REST_AFTER) { restPhase = 'lie'; refresh(); }
 }, 1000);
 
 // ---------- hit-test: il resto dello schermo resta cliccabile ----------
@@ -250,12 +256,27 @@ window.zinny.onNeedKey(() => { hasKey = false; chatOpen ? showKeyForm(true) : op
 window.zinny.onVoice((on) => { voiceOn = on; voiceBtn.textContent = on ? '🔊' : '🔇'; if (!on) { speechSynthesis.cancel(); setSpeaking(false); } });
 window.zinny.onHistoryCleared(() => { log.textContent = ''; });
 
+// ---------- personaggio attivo ----------
+function applyCharacter(id) {
+  const c = characters.find((x) => x.id === id) || characters[0];
+  if (!c) return;
+  character = c;
+  $('#cname').textContent = c.name;
+  $('#face').src = `${base()}/face.png`;
+  input.placeholder = `Scrivi a ${c.name}…`;
+  sprite.hidden = true; sprite.src = `${base()}/sprite.png`;
+  restPhase = null; happy = false; winking = false; lastActive = performance.now();
+  curName = null; want = null; token++;           // la nuova clip sostituisce quella vecchia con una dissolvenza
+  refresh(); applyPos();
+}
+window.zinny.onCharacter(applyCharacter);
+
 // ---------- avvio ----------
 (async () => {
   const s = await window.zinny.state();
   hasKey = s.hasKey; voiceOn = s.voice; voiceBtn.textContent = voiceOn ? '🔊' : '🔇';
+  characters = s.characters;
   if (s.pos) pos = { right: +s.pos.right || 12, bottom: +s.pos.bottom || 0 };
   s.history.forEach((m) => addMsg(m.role === 'user' ? 'u' : 'z', m.content));
-  applyPos();
-  refresh();
+  applyCharacter(s.character);
 })();

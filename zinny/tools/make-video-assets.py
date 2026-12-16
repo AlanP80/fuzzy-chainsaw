@@ -1,16 +1,19 @@
-"""Trasforma i video di Zinny su fondo verde in clip WebM trasparenti e in loop.
+"""Trasforma i video di un personaggio su fondo verde in clip WebM trasparenti e in loop.
 
 Uso:
-    python tools/make-video-assets.py riposo=riposo.mp4 parla=parla.mp4 felice=felice.mp4 \
-                                     birichina=birichina.mp4 pisolino=pisolino.mp4
+    python tools/make-video-assets.py --out assets/characters/ID/video \
+        riposo=riposo.mp4 parla=parla.mp4 felice=felice.mp4 birichina=birichina.mp4 pisolino=pisolino.mp4
+
+Clip riconosciute dall'app: riposo (obbligatoria), parla, felice, birichina, pisolino.
+Quelle che mancano vengono sostituite da "riposo".
+Opzione --lie nome1,nome2: clip girate in una seconda posa (default: birichina,pisolino).
+I clip della stessa posa condividono lo stesso ritaglio, così passando dall'uno all'altro non "saltano".
 Requisiti: ffmpeg (con libvpx-vp9), numpy.
-I nomi che finiscono in SIT_CLIPS sono "seduta", gli altri "sdraiata": i clip dello
-stesso gruppo condividono lo stesso ritaglio, così passando dall'uno all'altro non "saltano".
 """
 import subprocess, sys, os
 import numpy as np
 
-SIT = {"riposo", "parla", "felice"}
+LIE = {"birichina", "pisolino"}   # seconda posa (modificabile con --lie)
 FADE = 18          # fotogrammi di dissolvenza per il loop senza stacco
 CRF = 36
 W, H = 1280, 720
@@ -37,7 +40,15 @@ def key(frames):
     return f, a
 
 def main():
-    clips = dict(x.split("=", 1) for x in sys.argv[1:])
+    global OUT, LIE
+    args = sys.argv[1:]
+    for flag in ("--out", "--lie"):
+        if flag in args:
+            i = args.index(flag); val = args[i + 1]; del args[i:i + 2]
+            if flag == "--out": OUT = val
+            else: LIE = set(val.split(","))
+    clips = dict(x.split("=", 1) for x in args)
+    if "riposo" not in clips: sys.exit("Manca la clip obbligatoria: riposo=...")
     os.makedirs(OUT, exist_ok=True)
 
     # 1) ritaglio comune per gruppo
@@ -48,7 +59,7 @@ def main():
         m = (a > 0.3).any(0)
         ys, xs = np.where(m)
         bb = (xs.min(), ys.min(), xs.max() + 1, ys.max() + 1)
-        g = "sit" if name in SIT else "lie"
+        g = "lie" if name in LIE else "sit"
         o = boxes.get(g)
         boxes[g] = bb if o is None else (min(o[0], bb[0]), min(o[1], bb[1]), max(o[2], bb[2]), max(o[3], bb[3]))
     crop = {}
@@ -62,7 +73,7 @@ def main():
 
     # 2) clip: chiave, loop, codifica VP9 con alpha
     for name, path in clips.items():
-        g = "sit" if name in SIT else "lie"
+        g = "lie" if name in LIE else "sit"
         x0, y0, w, h = crop[g]
         frames = decode(path, f"crop={w}:{h}:{x0}:{y0}", (w, h))
         rgb, a = key(frames)
