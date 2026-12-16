@@ -52,15 +52,19 @@ Ogni personaggio è una cartella in `assets/characters/<id>/` (oggi c'è `zinny`
 Servono un'immagine su fondo verde uniforme e, come minimo, il video `riposo`; le altre clip sono facoltative e, se mancano, il personaggio resta in `riposo`.
 
 ```bash
+# 0. (facoltativo) immagine di partenza su fondo verde per il tool video;
+#    con sfondi complessi usa il modello BiRefNet (pip install rembg onnxruntime scipy pillow numpy)
+python tools/make-green-still.py immagine.webp video-sources/mia/mia-principale.png
+
 # 1. immagine di riserva + volto della chat + nome
-python tools/make-sprite.py assets/characters/mia immagine-verde.png --name "Mia"
+python tools/make-sprite.py assets/characters/mia immagine.png --name "Mia"
 
 # 2. video trasparenti (clip: riposo, parla, felice, birichina, pisolino)
 python tools/make-video-assets.py --out assets/characters/mia/video \
     riposo=riposo.mp4 parla=parla.mp4 felice=felice.mp4
 ```
 
-Se il volto non viene ritagliato bene, aggiungi `--face x,y,lato` al primo comando. Poi `npm start` per provare: il nuovo personaggio compare da solo nel menu.
+Se il volto non viene ritagliato bene (capita con figure sdraiate), aggiungi `--face x,y,lato` al comando `make-sprite.py`. Se restano pezzi di mobili attaccati alla figura, c'è `--erase x0,y0,x1,y1` (frazioni 0-1). Se tutte le clip nascono dalla stessa immagine, passa `--lie none` a `make-video-assets.py`. Poi `npm start` per provare: il nuovo personaggio compare da solo nel menu.
 
 ## Personalizzare
 
