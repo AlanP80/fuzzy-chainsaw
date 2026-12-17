@@ -26,12 +26,23 @@ def decode(path, vf=None, size=(W, H)):
     raw = subprocess.run(cmd, capture_output=True, check=True).stdout
     return np.frombuffer(raw, np.uint8).reshape(-1, size[1], size[0], 3)
 
-def key(frames):
-    """chroma key morbido sul verde + despill + leggera erosione del bordo"""
+DBG = 177.0   # "verdezza" (g - max(r,b)) del fondo; viene stimata da ogni clip
+
+def estimate_bg(frames):
+    """verdezza tipica del fondo, misurata sulle righe in alto (sempre vuote)"""
+    f = frames[:: max(1, len(frames) // 6)].astype(np.float32)
+    top = f[:, : max(2, f.shape[1] // 25)]
+    return float(np.median(top[..., 1] - np.maximum(top[..., 0], top[..., 2])))
+
+def key(frames, dbg=None):
+    """chroma key morbido sul verde + despill + leggera erosione del bordo.
+    Le soglie sono relative alla verdezza del fondo (i generatori di video non danno sempre #00B140)."""
+    dbg = DBG if dbg is None else dbg
+    lo, hi = 0.17 * dbg, 0.54 * dbg
     f = frames.astype(np.float32)
     r, g, b = f[..., 0], f[..., 1], f[..., 2]
     d = g - np.maximum(r, b)
-    a = np.clip(1 - (d - 30) / 65, 0, 1)
+    a = np.clip(1 - (d - lo) / (hi - lo), 0, 1)
     # erosione 3x3 dell'alpha: elimina l'aloo chiaro sul contorno
     p = np.pad(a, ((0, 0), (1, 1), (1, 1)), mode="edge")
     e = np.minimum.reduce([p[:, i:i + a.shape[1], j:j + a.shape[2]] for i in range(3) for j in range(3)])
@@ -55,7 +66,7 @@ def main():
     boxes = {}
     for name, path in clips.items():
         small = decode(path, "fps=4,scale=320:180", (320, 180))
-        _, a = key(small)
+        _, a = key(small, estimate_bg(small))
         m = (a > 0.3).any(0)
         ys, xs = np.where(m)
         bb = (xs.min(), ys.min(), xs.max() + 1, ys.max() + 1)
@@ -76,18 +87,28 @@ def main():
         g = "lie" if name in LIE else "sit"
         x0, y0, w, h = crop[g]
         frames = decode(path, f"crop={w}:{h}:{x0}:{y0}", (w, h))
-        rgb, a = key(frames)
-        n = len(rgb); L = n - FADE
-        # premoltiplica per fondere senza aloni
-        pm = rgb * a[..., None]
-        out_pm = pm[:L].copy(); out_a = a[:L].copy()
-        for i in range(FADE):
-            t = i / FADE                       # 0 -> coda del clip, 1 -> inizio
-            out_pm[i] = (1 - t) * pm[L + i] + t * pm[i]
-            out_a[i] = (1 - t) * a[L + i] + t * a[i]
-        rgb_out = np.where(out_a[..., None] > 1e-3, out_pm / np.maximum(out_a[..., None], 1e-3), 0)
-        rgba = np.dstack([np.clip(rgb_out, 0, 255), out_a * 255]) if False else \
-               np.concatenate([np.clip(rgb_out, 0, 255), (out_a * 255)[..., None]], axis=-1).astype(np.uint8)
+        n = len(frames); L = n - FADE
+        dbg = estimate_bg(frames); print(name, "verdezza fondo", round(dbg))
+        # chiave a blocchi (poca memoria): premoltiplicato uint8 + alpha uint8
+        pm = np.empty(frames.shape, np.uint8); a8 = np.empty(frames.shape[:3], np.uint8)
+        for s0 in range(0, n, 16):
+            rgb_c, a_c = key(frames[s0:s0 + 16], dbg)
+            pm[s0:s0 + 16] = np.clip(rgb_c * a_c[..., None], 0, 255).astype(np.uint8)
+            a8[s0:s0 + 16] = np.round(a_c * 255).astype(np.uint8)
+        del frames
+        rgba = np.empty((L, h, w, 4), np.uint8)
+        for s0 in range(0, L, 16):
+            e = min(L, s0 + 16)
+            P = pm[s0:e].astype(np.float32); A = a8[s0:e].astype(np.float32) / 255
+            for k in range(s0, e):
+                if k < FADE:
+                    t = k / FADE
+                    P[k - s0] = (1 - t) * pm[L + k] + t * pm[k]
+                    A[k - s0] = (1 - t) * a8[L + k] / 255 + t * a8[k] / 255
+            rgb_o = np.where(A[..., None] > 1e-3, P / np.maximum(A[..., None], 1e-3), 0)
+            rgba[s0:e, ..., :3] = np.clip(rgb_o, 0, 255).astype(np.uint8)
+            rgba[s0:e, ..., 3] = np.round(A * 255).astype(np.uint8)
+        del pm, a8
         dst = os.path.join(OUT, name + ".webm")
         enc = subprocess.Popen(
             ["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", f"{w}x{h}", "-r", "24",
