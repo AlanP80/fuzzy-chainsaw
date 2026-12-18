@@ -5,13 +5,16 @@ const chat = $('#chat'), log = $('#log'), status = $('#status');
 const form = $('#form'), input = $('#input'), sendBtn = $('#sendbtn');
 const keyForm = $('#keyform'), keyInput = $('#keyinput');
 const voiceBtn = $('#voice');
+const sizeInput = $('#size'), sizeLabel = $('#sizelabel');
 
 const SCALE = 0.43;          // pixel CSS per pixel del video (≈ retina)
+let size = 1;                // fattore di ingrandimento scelto dall'utente (1 = dimensione minima)
 const REST_AFTER = 45000;    // ms di inattività prima di sdraiarsi
 
 let chatOpen = false, busy = false, speaking = false, voiceOn = true, hasKey = false;
 let bubble = null, lastActive = performance.now();
 let restPhase = null;        // null | 'lie' (sdraiata sveglia) | 'nap' (pisolino)
+let talkUntil = 0, talkTimer = null;   // la clip "parla" resta in onda almeno fino a talkUntil
 let happy = false, winking = false, replied = false, mood = null;
 let pos = { right: 12, bottom: 0 };   // distanza dai bordi dello schermo
 let drag = null;
@@ -46,7 +49,7 @@ function show(name, { loop = true, then = null } = {}) {
   inc.loop = loop;
   inc.play().then(() => {
     if (my !== token) return;        // nel frattempo è stata scelta un'altra clip
-    const w = Math.round(inc.videoWidth * SCALE), h = Math.round(inc.videoHeight * SCALE);
+    const w = Math.round(inc.videoWidth * SCALE * size), h = Math.round(inc.videoHeight * SCALE * size);
     inc.style.width = w + 'px'; inc.style.height = h + 'px';
     zEl.style.width = w + 'px'; zEl.style.height = h + 'px';
     sprite.hidden = true;
@@ -63,10 +66,22 @@ function refresh() {
   if (restPhase === 'lie' && !has('birichina')) restPhase = 'nap';
   if (restPhase === 'nap') return show('pisolino');
   if (restPhase === 'lie') return show('birichina', { loop: false, then: () => { restPhase = 'nap'; refresh(); } });
-  if (busy || speaking) return show('parla');
+  if (busy || speaking || performance.now() < talkUntil) return show('parla');
   if (winking) return show('birichina', { loop: false, then: () => { winking = false; refresh(); } });
   if (happy) return show('felice', { loop: false, then: () => { happy = false; refresh(); } });
   show('riposo');
+}
+// ingrandisce / rimpicciolisce il personaggio (1 = minimo)
+function setSize(v) {
+  size = Math.min(2.5, Math.max(1, v || 1));
+  const on = vids[cur];
+  if (on.videoWidth) {
+    const w = Math.round(on.videoWidth * SCALE * size), h = Math.round(on.videoHeight * SCALE * size);
+    for (const el of [on, zEl]) { el.style.width = w + 'px'; el.style.height = h + 'px'; }
+    vids[1 - cur].style.width = w + 'px'; vids[1 - cur].style.height = h + 'px';
+  }
+  sizeInput.value = Math.round(size * 100); sizeLabel.textContent = Math.round(size * 100) + '%';
+  applyPos();
 }
 function celebrate() { happy = true; refresh(); }
 // reazione in base all'umore scelto da Claude per la risposta
@@ -206,7 +221,7 @@ form.addEventListener('submit', async (e) => {
   e.preventDefault();
   const text = input.value.trim();
   if (!text || busy) return;
-  wake(); speechSynthesis.cancel(); happy = false; winking = false; replied = false; mood = null;
+  wake(); speechSynthesis.cancel(); clearTimeout(talkTimer); talkUntil = 0; happy = false; winking = false; replied = false; mood = null;
   input.value = '';
   addMsg('u', text);
   bubble = addMsg('z', '', 'typing');
@@ -220,8 +235,10 @@ form.addEventListener('submit', async (e) => {
   if (r.ok) {
     bubble.textContent = r.text;
     replied = true;
+    // la bocca si muove per un tempo proporzionale alla risposta (minimo ~2,5 s), anche senza voce
+    talkUntil = performance.now() + Math.min(14000, Math.max(2500, r.text.length * 55));
     speak(r.text);
-    if (!voiceOn) { replied = false; afterReply(); } else refresh();
+    if (!voiceOn) tryFinish(); else refresh();
   } else {
     bubble.classList.add('err'); bubble.textContent = r.text;
     if (r.code === 'key') { hasKey = false; showKeyForm(true); }
@@ -233,7 +250,14 @@ form.addEventListener('submit', async (e) => {
 // ---------- voce ----------
 function setSpeaking(v) {
   speaking = v;
-  if (!v && replied && !busy) { replied = false; afterReply(); } else refresh();
+  if (!v && replied) tryFinish(); else refresh();
+}
+// fine del discorso: solo quando la voce ha finito e il tempo minimo di "parla" è trascorso
+function tryFinish() {
+  if (!replied || busy || speaking) return refresh();
+  const wait = talkUntil - performance.now();
+  if (wait > 0) { clearTimeout(talkTimer); talkTimer = setTimeout(tryFinish, wait + 30); return refresh(); }
+  replied = false; afterReply();
 }
 function pickVoice() {
   const it = speechSynthesis.getVoices().filter((v) => v.lang.toLowerCase().startsWith('it'));
@@ -254,6 +278,9 @@ function speak(text) {
 window.zinny.onOpenChat(openChat);
 window.zinny.onNeedKey(() => { hasKey = false; chatOpen ? showKeyForm(true) : openChat(); });
 window.zinny.onVoice((on) => { voiceOn = on; voiceBtn.textContent = on ? '🔊' : '🔇'; if (!on) { speechSynthesis.cancel(); setSpeaking(false); } });
+sizeInput.addEventListener('input', () => setSize(sizeInput.value / 100));
+sizeInput.addEventListener('change', () => window.zinny.setSize(Math.round(size * 100)));
+window.zinny.onSize((p) => setSize(p / 100));
 window.zinny.onHistoryCleared(() => { log.textContent = ''; });
 
 // ---------- personaggio attivo ----------
@@ -276,6 +303,7 @@ window.zinny.onCharacter(applyCharacter);
   const s = await window.zinny.state();
   hasKey = s.hasKey; voiceOn = s.voice; voiceBtn.textContent = voiceOn ? '🔊' : '🔇';
   characters = s.characters;
+  size = Math.min(2.5, Math.max(1, (s.size || 100) / 100)); sizeInput.value = Math.round(size * 100); sizeLabel.textContent = Math.round(size * 100) + '%';
   if (s.pos) pos = { right: +s.pos.right || 12, bottom: +s.pos.bottom || 0 };
   s.history.forEach((m) => addMsg(m.role === 'user' ? 'u' : 'z', m.content));
   applyCharacter(s.character);

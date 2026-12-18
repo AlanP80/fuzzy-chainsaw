@@ -136,6 +136,10 @@ function buildTray() {
         { label: 'Cambia personaggio ora', click: () => { const id = randomOther(); if (id) setCharacter(id, sel === 'random' ? 'random' : id); } },
       ],
     }, { type: 'separator' }] : []),
+    { label: 'Dimensione', submenu: [100, 125, 150, 175, 200, 250].map((p) => ({
+        label: p === 100 ? '100% (minima)' : p + '%', type: 'radio', checked: (config().size || 100) === p,
+        click: () => { saveConfig({ size: p }); win.webContents.send('size', p); buildTray(); },
+      })) },
     { label: 'Voce attiva', type: 'checkbox', checked: config().voice,
       click: (mi) => { saveConfig({ voice: mi.checked }); win.webContents.send('voice', mi.checked); } },
     { label: "Avvia all'accensione del Mac", type: 'checkbox', enabled: app.isPackaged,
@@ -241,7 +245,8 @@ function friendlyError(e) {
 // ---------- IPC ----------
 ipcMain.on('ignore-mouse', (_e, ignore) => win?.setIgnoreMouseEvents(ignore, { forward: true }));
 ipcMain.on('focus', () => { app.focus({ steal: true }); win?.focus(); });
-ipcMain.handle('state', () => ({ hasKey: !!getKey(), history: loadHistory().slice(-20), voice: config().voice, pos: config().pos || null, characters, character: currentId }));
+ipcMain.handle('state', () => ({ hasKey: !!getKey(), history: loadHistory().slice(-20), voice: config().voice, pos: config().pos || null, characters, character: currentId, size: config().size || 100 }));
+ipcMain.handle('set-size', (_e, p) => { saveConfig({ size: Math.min(250, Math.max(100, Math.round(+p) || 100)) }); buildTray(); });
 ipcMain.handle('set-pos', (_e, pos) => { saveConfig({ pos }); });
 ipcMain.handle('set-key', (_e, k) => {
   k = String(k || '').trim();
