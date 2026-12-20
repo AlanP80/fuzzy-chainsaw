@@ -15,6 +15,7 @@ let chatOpen = false, busy = false, speaking = false, voiceOn = true, hasKey = f
 let bubble = null, lastActive = performance.now();
 let restPhase = null;        // null | 'lie' (sdraiata sveglia) | 'nap' (pisolino)
 let talkUntil = 0, talkTimer = null;   // la clip "parla" resta in onda almeno fino a talkUntil
+let acting = false, nextAct = performance.now() + 20000;   // azioni extra casuali (stiracchiarsi, salutare…)
 let happy = false, winking = false, replied = false, mood = null;
 let pos = { right: 12, bottom: 0 };   // distanza dai bordi dello schermo
 let drag = null;
@@ -69,6 +70,7 @@ function refresh() {
   if (busy || speaking || performance.now() < talkUntil) return show('parla');
   if (winking) return show('birichina', { loop: false, then: () => { winking = false; refresh(); } });
   if (happy) return show('felice', { loop: false, then: () => { happy = false; refresh(); } });
+  if (acting && has('azione')) return show('azione', { loop: false, then: () => { acting = false; nextAct = performance.now() + 30000 + Math.random() * 40000; refresh(); } });
   show('riposo');
 }
 // ingrandisce / rimpicciolisce il personaggio (1 = minimo)
@@ -97,7 +99,11 @@ function wake() {
   if (restPhase) { restPhase = null; refresh(); }
 }
 setInterval(() => {
-  if (!chatOpen && !restPhase && has('pisolino') && performance.now() - lastActive > REST_AFTER) { restPhase = 'lie'; refresh(); }
+  // ogni tanto, se non succede altro, fa un'azione extra
+  const now = performance.now();
+  if (!acting && !busy && !speaking && !restPhase && !happy && !winking && !drag && has('azione')
+      && now > nextAct && now > talkUntil && now - lastActive > 6000) { acting = true; refresh(); }
+  if (!chatOpen && !restPhase && has('pisolino') && performance.now() - lastActive > REST_AFTER) { acting = false; restPhase = 'lie'; refresh(); }
 }, 1000);
 
 // ---------- hit-test: il resto dello schermo resta cliccabile ----------
@@ -221,7 +227,7 @@ form.addEventListener('submit', async (e) => {
   e.preventDefault();
   const text = input.value.trim();
   if (!text || busy) return;
-  wake(); speechSynthesis.cancel(); clearTimeout(talkTimer); talkUntil = 0; happy = false; winking = false; replied = false; mood = null;
+  wake(); speechSynthesis.cancel(); clearTimeout(talkTimer); talkUntil = 0; acting = false; happy = false; winking = false; replied = false; mood = null;
   input.value = '';
   addMsg('u', text);
   bubble = addMsg('z', '', 'typing');
